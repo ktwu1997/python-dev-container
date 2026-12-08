@@ -153,12 +153,73 @@ SSH 登入為**僅金鑰**（不開密碼、不開 root）：你在 `config/auth
 > 若要沿用既有容器的資料，在第一次 `docker compose up` 前，把 `~/.ssh`、`~/.claude/projects`、
 > `~/.claude.json`、`~/.codex` 複製進那個目錄。
 
+## 🏠 家目錄與 /tmp 持久化、搬到新容器
+
+`HOST_HOME_DIR`（整個 `/home/$SSH_USER`）與 `HOST_TMP_DIR`（`/tmp`）都掛在主機上，
+容器重建後專案、Claude/Codex 對話與 `--resume`、scratchpad、hc 狀態、工具全部原樣保留。
+`ssh-setup` 偵測到既有家目錄（有 `.devcontainer-initialized` 或 `.zshrc`）時只建帳號、沿用原 UID，不覆寫任何檔案。
+
+從舊容器搬到新容器（新容器先用新版 compose 起好、能 ssh 進去）：
+
+```bash
+# 在舊容器內
+tools/migrate-to.sh -p <新容器ssh port> tsung@<新主機>          # dry-run，看會搬多少
+tools/migrate-to.sh -p <port> tsung@<新主機> --go               # 第一次：服務照跑
+# 停掉資料庫/備份/錄製等長駐服務後
+tools/migrate-to.sh -p <port> tsung@<新主機> --go               # 第二次：只傳差異，資料一致
+# 新容器在另一台主機時加 --with-workspace；不想搬可重建快取加 --skip-caches
+```
+
+**/tmp 清理**：/tmp 不再因重建清空，定期清掉舊的驗證暫存，例如
+`find /tmp -maxdepth 1 -mtime +14 -name '*verify*' -exec rm -rf {} +`（刪除前先確認內容）。
+
+## 🔌 從本機連到容器內任何服務（tools/devfwd）
+
+容器內服務常只綁 `127.0.0.1`，compose 的 `ports:` 連不到，也不可能預先列出所有 port。
+在**你的本機**執行（macOS / Linux 皆可）：
+
+```bash
+# ~/.ssh/config
+Host devbox
+  HostName <主機IP或名稱>
+  Port 2222
+  User tsung
+
+tools/devfwd devbox
+#   + http://localhost:5173  →  容器 127.0.0.1:5173  (node)
+#   + http://localhost:8000  →  容器 127.0.0.1:8000  (python3)
+```
+
+容器內新開的服務 2 秒內自動出現在本機 `localhost`，停掉就自動移除；本機 port 被佔用時改用 port+10000。
+轉發只綁本機 127.0.0.1，不會開放給區網其他人。Linux 主機也可疊 `docker-compose.hostnet.yml`
+讓綁 `0.0.0.0` 的服務直接出現在主機上。
+
+## 🎮 GPU
+
+| 主機 | 指令 | 容器內可用 |
+|---|---|---|
+| Linux + NVIDIA | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build` | CUDA（PyTorch、TensorFlow、nvidia-smi） |
+| Mac + Podman libkrun | `.env` 設 `APPLE_GPU_DEVICE=/dev/dri`，`docker compose -f docker-compose.yml -f docker-compose.apple-gpu.yml up -d --build` | Vulkan（llama.cpp Vulkan、ncnn） |
+| Mac（任何 runtime） | 同上，不設 `APPLE_GPU_DEVICE` | 經 `host.docker.internal` 呼叫 Mac 原生 Metal 服務（Ollama、MLX、PyTorch MPS） |
+
+Linux 容器無法直接使用 Metal：PyTorch MPS / MLX 只能在 Mac 本機跑，容器透過網路呼叫。
+
+## 🧰 映像內附的 CLI
+
+`rg`、`fd`、`fzf`（Ctrl-R 模糊搜尋歷史）、`zoxide`（`z 專案名` 跳目錄）、`bat`、`btop`、`ncdu`（找大檔）、
+`jq`/`yq`、`tmux`、`mosh`、`uv`、`rsync`。
+
 ## 📁 Project Structure
 
 ```
 ├── Dockerfile              # Container definition
 ├── docker-compose.yml      # Service configuration (base, no GPU)
 ├── docker-compose.gpu.yml  # GPU override (NVIDIA Linux hosts only)
+├── docker-compose.apple-gpu.yml  # GPU override (Apple Silicon：Podman Vulkan / Metal 服務)
+├── docker-compose.hostnet.yml    # Host network override（Linux 主機）
+├── tools/
+│   ├── devfwd              # 本機執行：自動轉發容器內所有 LISTEN port
+│   └── migrate-to.sh       # 舊容器執行：家目錄、/persistent、/tmp 搬到新容器
 ├── config/
 │   ├── zsh/                # ZSH configuration
 │   ├── tmux/               # tmux configuration

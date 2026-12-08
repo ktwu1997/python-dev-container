@@ -3,6 +3,10 @@
 # SSH Setup Script for Docker Container
 echo "🔐 Setting up SSH service..."
 
+# /tmp 由主機目錄 bind mount 進來（見 docker-compose.yml HOST_TMP_DIR），
+# Docker 建立的主機目錄預設是 root 755，一般使用者寫不進去；補回 /tmp 標準權限。
+chmod 1777 /tmp 2>/dev/null || true
+
 # ── SSH host key 持久化 ──
 # 讓容器重建後 host key 維持不變，避免用戶端每次都跳
 # "REMOTE HOST IDENTIFICATION HAS CHANGED" 警告、還要手動刪 known_hosts。
@@ -32,6 +36,26 @@ fi
 
 # Create SSH user if specified (only on first run)
 if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
+    HOME_DIR="/home/$SSH_USER"
+    INIT_MARKER="$HOME_DIR/.devcontainer-initialized"
+
+    # ── 既有家目錄（持久化 / 從舊容器搬來）：只建帳號，不碰任何檔案 ──
+    # 家目錄整個掛在主機上（HOST_HOME_DIR），容器重建後 /etc/passwd 是新的、但家目錄
+    # 是舊的。這時若走下面的首次安裝流程，會覆寫 .zshrc、把 /root/.claude 疊進
+    # ~/.claude、對整個家目錄 chown -R。所以偵測到既有家目錄就只建帳號，並沿用
+    # 家目錄現有的 UID/GID，讓檔案擁有者不變。
+    if ! id "$SSH_USER" &>/dev/null && { [ -f "$INIT_MARKER" ] || [ -f "$HOME_DIR/.zshrc" ]; }; then
+        HOME_UID="$(stat -c %u "$HOME_DIR")"
+        HOME_GID="$(stat -c %g "$HOME_DIR")"
+        if [ "$HOME_UID" = "0" ]; then HOME_UID=1000; HOME_GID=1000; fi
+        getent group "$HOME_GID" >/dev/null || groupadd -g "$HOME_GID" "$SSH_USER"
+        useradd -M -d "$HOME_DIR" -s /bin/zsh -u "$HOME_UID" -g "$HOME_GID" "$SSH_USER"
+        usermod -aG sudo "$SSH_USER"
+        usermod -aG root "$SSH_USER"
+        [ -f "$INIT_MARKER" ] || { touch "$INIT_MARKER"; chown "$HOME_UID:$HOME_GID" "$INIT_MARKER"; }
+        echo "✅ 沿用既有家目錄 $HOME_DIR（UID $HOME_UID），未覆寫任何設定"
+    fi
+
     if ! id "$SSH_USER" &>/dev/null; then
         # First run: create user and full setup
         useradd -m -s /bin/zsh "$SSH_USER"
@@ -81,6 +105,10 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
         # without this it only appears after the user first runs `claude` (which
         # self-bootstraps). Same pattern as the uv install above.
         sudo -u "$SSH_USER" curl -fsSL https://claude.ai/install.sh | sudo -u "$SSH_USER" bash
+
+        # Rust toolchain for the SSH user（映像不再替 root 裝一份 rustup；
+        # 裝在使用者家目錄，隨家目錄持久化，之後重建不必重裝）
+        sudo -u "$SSH_USER" sh -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal' || true
 
         # Create .cargo/bin directory for Rust tools if needed
         sudo -u "$SSH_USER" mkdir -p "/home/$SSH_USER/.cargo/bin"
@@ -137,6 +165,7 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
         chown "$SSH_USER:$SSH_USER" /workspace
         chmod 755 /workspace
 
+        sudo -u "$SSH_USER" touch "$INIT_MARKER"
         echo "✅ SSH user '$SSH_USER' created with sudo privileges and /workspace access"
     else
         echo "✅ SSH user '$SSH_USER' already exists, skipping setup"
@@ -218,8 +247,19 @@ fi
 #   - 前提：docker-compose.yml 掛載 config/authorized_keys，且裡面至少有一把
 #     你用戶端的公鑰，否則會無法登入。
 #   - 若臨時需要密碼登入救援，可將 PasswordAuthentication 暫時改回 yes 再重建。
+SSHD_PORT="${SSHD_PORT:-22}"
 cat > /etc/ssh/sshd_config << EOF
-Port 22
+Port ${SSHD_PORT}
+# 允許 SSH port forwarding：tools/devfwd 靠它把容器內服務轉到本機。
+# 只轉到用戶端自己的 127.0.0.1（GatewayPorts no），不會對外開放。
+AllowTcpForwarding yes
+GatewayPorts no
+StreamLocalBindUnlink yes
+# devfwd 用同一條連線多工（ControlMaster），放寬單連線 session 數
+MaxSessions 64
+# 斷線偵測：網路斷掉時伺服器端 30s*6 內清掉殘留連線與轉發
+ClientAliveInterval 30
+ClientAliveCountMax 6
 PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
@@ -235,4 +275,4 @@ EOF
 # Start SSH service
 service ssh start
 
-echo "✅ SSH service started on port 22"
+echo "✅ SSH service started on port ${SSHD_PORT}"

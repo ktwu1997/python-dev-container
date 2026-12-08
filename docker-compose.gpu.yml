@@ -1,18 +1,21 @@
-# GPU override —— 疊加在 base docker-compose.yml 之上，只在有 NVIDIA GPU 的
-# Linux 主機使用。Mac / OrbStack 無 GPU，請「不要」疊這個檔（會讓容器無法啟動）。
+# GPU override（NVIDIA）—— 疊加在 base docker-compose.yml 之上，只在有 NVIDIA GPU 的
+# Linux 主機使用。Mac 請改用 docker-compose.apple-gpu.yml（Apple GPU）或不疊任何 GPU 檔。
 #
-# 用法（有 GPU 的 Linux 主機）：
+# 用法（有 NVIDIA GPU 的 Linux 主機）：
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 #
-# base（Mac / OrbStack 或不需要 GPU 時）維持原樣即可：
-#   docker compose up -d --build
+# 前置需求：主機已裝 NVIDIA driver + NVIDIA Container Toolkit
+#   （`nvidia-ctk runtime configure --runtime=docker && systemctl restart docker`）。
+# 驗證：容器內 `nvidia-smi`，或 `python -c "import torch; print(torch.cuda.is_available())"`。
 #
-# 前置需求：主機已裝 NVIDIA driver + NVIDIA Container Toolkit。
+# 可在 .env 調整：
+#   NVIDIA_VISIBLE_DEVICES=all      # 或 0、0,1…（只給部分卡）
+#   NVIDIA_DRIVER_CAPABILITIES=compute,utility   # 要 NVENC/NVDEC 加 video；要 OpenGL/Vulkan 加 graphics
 services:
   python-dev:
     environment:
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+      - NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-compute,utility}
     deploy:
       resources:
         reservations:

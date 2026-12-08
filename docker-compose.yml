@@ -1,10 +1,35 @@
 name: ${OWNER_NAME:-default}-python-dev-container
 
+# ----------------------------------------------------------------------
+# 組合方式（base 不含 GPU；依主機疊加一個 override 檔）：
+#   無 GPU / 一般 Mac：         docker compose up -d --build
+#   NVIDIA GPU（Linux）：       docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#   Apple GPU（Mac + Podman）：  docker compose -f docker-compose.yml -f docker-compose.apple-gpu.yml up -d --build
+#   Linux 主機想讓容器 port 直接出現在主機上（host network）：
+#                               再疊 -f docker-compose.hostnet.yml
+# 從本機連到容器內「任何」服務（含只綁 127.0.0.1 的）：本機跑 tools/devfwd，見 readme。
+# ----------------------------------------------------------------------
+
 services:
   python-dev:
-    build: .
+    build:
+      context: .
+      args:
+        # 1 = 安裝 Mesa Vulkan 驅動（Apple GPU / Podman libkrun 路線才需要）
+        INSTALL_VULKAN: ${INSTALL_VULKAN:-0}
     image: ${OWNER_NAME:-default}-python-dev:latest
     container_name: ${OWNER_NAME:-default}-python-dev-container
+    # PID 1 用 docker-init（tini）：負責回收孤兒程序。
+    # 沒有它時 PID 1 是 `su`，不會 reap，headless Chrome / git 子程序留下的 zombie
+    # 會一路累積到 pids.max（2026-12-08 實際發生過 2 萬多個 zombie）。
+    init: true
+    # Chrome / Playwright / PyTorch DataLoader 都靠 /dev/shm；Docker 預設只有 64MB，
+    # 不夠時 Chrome 會直接 crash（crashpad 殭屍就是這樣來的）。
+    shm_size: ${SHM_SIZE:-2g}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       # 綁定所有網卡（0.0.0.0），允許區網/外部連線。
       # 安全性依賴：sshd 已設為「僅金鑰登入」（PasswordAuthentication no、PermitRootLogin no）。
@@ -13,6 +38,9 @@ services:
       # mosh 連線用的 UDP 埠範圍（mosh 預設 60000-61000，這裡開一小段供並行 session）。
       # 有了這段，mosh 才能在 SSH 起手後切換到 UDP 連線；連 dev_container 時不必手動指定 --port。
       - "60000-60010:60000-60010/udp"
+      # 開發服務的 port 不在這裡逐一 publish：Docker 每個 publish port 都會多一個
+      # docker-proxy 程序，大範圍映射很耗資源，而且只綁 127.0.0.1 的服務照樣連不到。
+      # 改用 tools/devfwd 經 SSH 自動轉發容器內所有 LISTEN port（見 readme）。
     volumes:
       - ${HOST_WORK_DIR}:/workspace
       # 授權登入的公鑰清單（自維護，與跑在哪台主機無關）。
@@ -20,22 +48,40 @@ services:
       - ./config/authorized_keys:/tmp/authorized_keys:ro
       # 持久家目錄資料（SSH 私鑰…），由 ssh-setup.sh 於啟動時還原到家目錄
       - ${PERSIST_HOME_DIR}:/persistent
+      # 整個家目錄持久化：專案、~/.claude（plugins/skills/settings/shell-snapshots）、
+      # ~/.local（claude/hc/uv 等工具）、~/.cargo、~/.rustup、cache 全部在主機上，
+      # 容器重建或換新容器後體驗完全一樣。ssh-setup.sh 偵測到既有家目錄時只建帳號、
+      # 不覆寫任何檔案。
+      - ${HOST_HOME_DIR:?請在 .env 設定 HOST_HOME_DIR（整個家目錄的主機路徑）}:/home/${SSH_USER}
+      # /tmp 持久化：Claude Code 的 session scratchpad 與 tool 輸出在 /tmp/claude-<uid>，
+      # codex 執行紀錄在 /tmp/cx-runs 等，對話 transcript 會引用這些路徑。
+      # 注意：/tmp 從此不會因重建而清空，需定期清理（見 readme「/tmp 清理」）。
+      - ${HOST_TMP_DIR:?請在 .env 設定 HOST_TMP_DIR（/tmp 的主機路徑）}:/tmp
+      # Obsidian vault（iCloud）掛載到 /workspace/obsidian，可讀可寫。
+      # 用 long syntax 因為 iCloud 路徑含空白與特殊字元，較不易被解析錯。
+      - type: bind
+        source: ${OBSIDIAN_VAULT_DIR}
+        target: /workspace/obsidian
     environment:
       - PYTHONDONTWRITEBYTECODE=1
       - PYTHONUNBUFFERED=1
       - SSH_USER=${SSH_USER}
       - SSH_PASSWORD=${SSH_PASSWORD}
+      # 容器內 sshd 監聽的 port。bridge 模式維持 22（由上方 ports 映射）；
+      # host network 模式由 docker-compose.hostnet.yml 改成 ${SSH_PORT}，避免和主機 sshd 搶 22。
+      - SSHD_PORT=22
       # GPU：base 不含任何 GPU 設定，Mac/OrbStack 直接 `docker compose up` 即可。
-      # 有 NVIDIA GPU 的 Linux 主機請疊加 override 檔以啟用 GPU：
-      #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+      # NVIDIA（Linux）：疊 docker-compose.gpu.yml；Apple GPU（Mac + Podman）：疊 docker-compose.apple-gpu.yml。
       # Timezone for shell + p10k time segment (override in .env if needed)
       - TZ=${TZ:-Asia/Taipei}
     # ------------------------------------------------------------------
-    # 資源上限（依主機 MacBook Pro 14" M2 Pro / 16GB RAM / ~68GB 可用磁碟 調校）
+    # 資源上限（預設值依主機 MacBook Pro 14" M2 Pro / 16GB RAM / ~68GB 可用磁碟 調校）
     # 目的：重度使用時可衝高效能，但避免吃滿實體記憶體導致 macOS 開始 swap、
     #       或把有限的磁碟塞爆。若之後升級記憶體/磁碟，再往上調即可。
     #   limits       = 硬上限，容器最多只能用到這個量。
     #   reservations = 軟保留，Docker 盡量保證容器至少能拿到這個量。
+    # 數值可由 .env 覆寫（CPU_LIMIT / MEM_LIMIT / CPU_RESERVE / MEM_RESERVE / PIDS_LIMIT），
+    # 大主機（例如 tidc30）在 .env 調高即可，不必改這份檔。
     # 注意：這些上限受 OrbStack 全域設定約束——compose 的上限不可超過
     #       OrbStack 分配給 Linux VM 的 CPU/記憶體總量（見 OrbStack > Settings > Resources）。
     # ------------------------------------------------------------------
@@ -45,15 +91,17 @@ services:
           # 注意：上限不可超過 OrbStack 分配給 Linux VM 的 vCPU 數。
           # 實測此機 OrbStack VM 目前為 6 vCPU，故上限設 5（留 1 顆給 VM/其他容器）。
           # 若要更高，先到 OrbStack > Settings > Resources 調高 CPU，再回來調大這裡。
-          cpus: "5.0"
+          cpus: "${CPU_LIMIT:-5.0}"
           # 上限不可超過 OrbStack VM 的 Memory limit（此機設 8 GiB）。
           # 設 7G 留 1 GiB 餘裕給 VM/其他容器；超過此值容器內程式會被 OOM kill，
           # 而不是拖垮整台 Mac。若把 OrbStack 記憶體上限調高，可再往上調這裡。
-          memory: 7G
+          memory: ${MEM_LIMIT:-7G}
+          # 程序數上限：防止 zombie / fork 失控拖垮整台主機。
+          pids: ${PIDS_LIMIT:-76800}
         reservations:
-          cpus: "1.0"
-          memory: 1G
-          # GPU 預留移到 docker-compose.gpu.yml（見上方 environment 區塊的用法說明）。
+          cpus: "${CPU_RESERVE:-1.0}"
+          memory: ${MEM_RESERVE:-1G}
+          # GPU 預留在 docker-compose.gpu.yml（NVIDIA）/ docker-compose.apple-gpu.yml（Apple）。
     # 容器 log 輪替上限（避免 log 無限增長把 68GB 可用磁碟塞爆）。
     # 單檔最大 10MB、最多保留 3 個，單一容器 log 上限約 30MB。
     logging:
@@ -61,10 +109,10 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    # 健康檢查：確認容器內 sshd 真的在 port 22 監聽（而非只是程序還活著）。
+    # 健康檢查：確認容器內 sshd 真的在監聽（而非只是程序還活著）。
     # docker ps / OrbStack 會顯示 healthy / unhealthy 狀態。
     healthcheck:
-      test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/localhost/22' || exit 1"]
+      test: ["CMD-SHELL", "timeout 3 bash -c \"</dev/tcp/localhost/$${SSHD_PORT:-22}\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

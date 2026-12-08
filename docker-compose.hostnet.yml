@@ -1,0 +1,23 @@
+# Host network override —— 容器直接使用主機網路：容器內任何服務只要綁 0.0.0.0，
+# 就等於開在主機上（http://<主機IP>:<port>），不需要逐一 publish port。
+#
+# 用法（Linux 主機，例如 tidc30）：
+#   docker compose -f docker-compose.yml -f docker-compose.hostnet.yml up -d --build
+#   （有 NVIDIA 再加 -f docker-compose.gpu.yml）
+# Mac：OrbStack 支援 host network（容器 port 會出現在 Mac 的 localhost）；
+#      Docker Desktop 需 4.34+ 並在 Settings > Resources > Network 開啟 host networking。
+#
+# 取捨：
+#   - 容器內 sshd 改聽 ${SSH_PORT}（主機自己的 sshd 已佔用 22）。連線方式不變：ssh -p ${SSH_PORT}。
+#   - 只綁 127.0.0.1 的服務仍只有主機本機看得到；從你的筆電連請用 tools/devfwd。
+#   - 綁 0.0.0.0 的服務會直接暴露在主機所在網段，請確認主機防火牆。
+#   - 需要 Docker Compose v2.24+（使用 !reset）。
+services:
+  python-dev:
+    network_mode: host
+    ports: !reset []
+    networks: !reset {}
+    environment:
+      - SSHD_PORT=${SSH_PORT:-2222}
+
+networks: !reset {}

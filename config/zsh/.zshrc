@@ -55,6 +55,10 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 # export PYTHONDONTWRITEBYTECODE=1
 # export PYTHONUNBUFFERED=1
 
+# fzf：Ctrl-R 模糊搜尋歷史、Ctrl-T 找檔案；zoxide：`z <關鍵字>` 跳到常用目錄
+[[ -f /usr/share/doc/fzf/examples/key-bindings.zsh ]] && source /usr/share/doc/fzf/examples/key-bindings.zsh
+command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
+
 # Tool aliases
 alias cat='bat'
 alias grep='rg'
