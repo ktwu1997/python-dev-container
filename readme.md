@@ -16,7 +16,7 @@ A clean Python development container with ZSH, Powerlevel10k, and essential deve
 cp .env.example .env
 
 # Customize your configuration in .env file
-# Edit HOST_WORK_DIR, SSH_PORT, SSH_USER, SSH_PASSWORD as needed
+# Edit DEVBOX_ROOT, SSH_PORT, SSH_USER, SSH_PASSWORD as needed
 
 # Build and start
 docker compose up -d --build
@@ -46,9 +46,8 @@ cp .env.example .env
 Edit `.env` file to configure your environment:
 
 ```bash
-# Volume mount - specify your local work directory
-HOST_WORK_DIR=./                    # Current directory (default)
-# HOST_WORK_DIR=/path/to/your/code  # Or absolute path
+# Host paths - one root, fixed sub-directories (see「兩台機器的目錄規劃」)
+DEVBOX_ROOT=~/devbox
 
 # SSH Configuration
 SSH_PORT=2222           # External SSH port
@@ -130,13 +129,13 @@ The configuration is stored in `~/.p10k.zsh`. You can:
 
 ## 🤖 AI Tooling & Persistence
 
-The image ships with **Claude Code** (+ the ECC plugin and Anthropic skills marketplace)
-and **Gemini CLI**. These are installed at *build time* as Claude Code **plugins** —
-nothing is copied into `~/.claude` by hand, so they update via `claude plugin update`
-and don't get duplicated on rebuilds.
+The image ships with **Codex CLI** and **Antigravity CLI (`agy`)**. **Claude Code** is
+installed natively into the SSH user's `~/.local/bin` on first start (persisted with the
+home directory, self-updating), together with the ECC plugin and the Anthropic skills
+marketplace — all registered at *runtime* so they live in the user's own `~/.claude`.
 
 State survives container rebuilds/recreates through **one** host directory bind-mounted at
-`/persistent` (host path from `PERSIST_HOME_DIR` in `.env`, e.g. `~/.devcontainer-home`).
+`/persistent` (host path `$DEVBOX_ROOT/persist`, or `PERSIST_HOME_DIR` in `.env` to override).
 每次啟動時，`ssh-setup.sh` 會把下列資料還原到 SSH 使用者的家目錄：
 
 | 持久項目 | 機制 | 內容 |
@@ -149,9 +148,90 @@ State survives container rebuilds/recreates through **one** host directory bind-
 SSH 登入為**僅金鑰**（不開密碼、不開 root）：你在 `config/authorized_keys` 維護的用戶端
 公鑰清單會掛載到 `/tmp/authorized_keys`，並套用到 `~/.ssh/authorized_keys`。
 
-> **首次設定**：把 `PERSIST_HOME_DIR` 指到一個主機目錄即可（空目錄會在首次啟動時自動建立內容）。
+> **首次設定**：設好 `DEVBOX_ROOT` 即可（空目錄會在首次啟動時自動建立內容）。
 > 若要沿用既有容器的資料，在第一次 `docker compose up` 前，把 `~/.ssh`、`~/.claude/projects`、
 > `~/.claude.json`、`~/.codex` 複製進那個目錄。
+
+## 🗂 兩台機器的目錄規劃（本機 Mac + server）
+
+兩台機器用同一份 compose，`.env` 只差 `DEVBOX_ROOT`（和 `OWNER_NAME`、`SSH_PORT`、資源上限）。
+主機上的目錄結構固定，容器內路徑兩邊完全相同：
+
+```
+$DEVBOX_ROOT/            Mac: ~/devbox        server: /srv/devbox
+├── workspace/   -> /workspace          專案，各自 git clone，靠 git push/pull 同步
+├── home/        -> /home/$SSH_USER     家目錄：Claude/Codex 對話、工具、cache（每台各一份）
+├── tmp/         -> /tmp                session scratchpad（每台各一份）
+├── persist/     -> /persistent         SSH 私鑰、host keys
+└── obsidian/    -> /workspace/obsidian Mac 可用 OBSIDIAN_VAULT_DIR 改指 iCloud
+```
+
+規則：
+
+- **程式碼只用 git 同步**，不要用 rsync/iCloud/Syncthing 同步整個 `workspace/`：`.venv`、
+  `node_modules`、`target/` 是各平台各自建的（Mac 是 arm64，server 多半是 amd64）。
+- **資料庫等持久資料不放在 `target/`、`build/` 這類可重建目錄底下**，放 `workspace/<專案>-data/`，
+  並各自設定備份。
+- **家目錄每台各一份**，不要即時雙向同步（Claude/Codex 會同時寫，會衝突）。要把某台的對話搬到
+  另一台，用 `tools/migrate-to.sh`。
+- 專案內的路徑一律寫容器內路徑（`/workspace/...`、`~/...`），不要寫主機路徑。
+- Mac 的 APFS 預設不分大小寫；遇到只差大小寫的檔名的 repo 會出問題。需要時把 `DEVBOX_ROOT`
+  放在分大小寫的 APFS volume。
+
+## 🏠 家目錄與 /tmp 持久化、搬到新容器
+
+`$DEVBOX_ROOT/home`（整個 `/home/$SSH_USER`）與 `$DEVBOX_ROOT/tmp`（`/tmp`）都掛在主機上，
+容器重建後專案、Claude/Codex 對話與 `--resume`、scratchpad、hc 狀態、工具全部原樣保留。
+`ssh-setup` 偵測到既有家目錄（有 `.devcontainer-initialized` 或 `.zshrc`）時只建帳號、沿用原 UID，不覆寫任何檔案。
+
+從舊容器搬到新容器（新容器先用新版 compose 起好、能 ssh 進去）：
+
+```bash
+# 在舊容器內
+tools/migrate-to.sh -p <新容器ssh port> tsung@<新主機>          # dry-run，看會搬多少
+tools/migrate-to.sh -p <port> tsung@<新主機> --go               # 第一次：服務照跑
+# 停掉資料庫/備份/錄製等長駐服務後
+tools/migrate-to.sh -p <port> tsung@<新主機> --go               # 第二次：只傳差異，資料一致
+# 新容器在另一台主機時加 --with-workspace；不想搬可重建快取加 --skip-caches
+```
+
+**/tmp 清理**：/tmp 不再因重建清空，定期清掉舊的驗證暫存，例如
+`find /tmp -maxdepth 1 -mtime +14 -name '*verify*' -exec rm -rf {} +`（刪除前先確認內容）。
+
+## 🔌 從本機連到容器內任何服務（tools/devfwd）
+
+容器內服務常只綁 `127.0.0.1`，compose 的 `ports:` 連不到，也不可能預先列出所有 port。
+在**你的本機**執行（macOS / Linux 皆可）：
+
+```bash
+# ~/.ssh/config
+Host devbox
+  HostName <主機IP或名稱>
+  Port 2222
+  User tsung
+
+tools/devfwd devbox
+#   + http://localhost:5173  →  容器 127.0.0.1:5173  (node)
+#   + http://localhost:8000  →  容器 127.0.0.1:8000  (python3)
+```
+
+容器內新開的服務 2 秒內自動出現在本機 `localhost`，停掉就自動移除；本機 port 被佔用時改用 port+10000。
+轉發只綁本機 127.0.0.1，不會開放給區網其他人。Linux 主機也可疊 `docker-compose.hostnet.yml`
+讓綁 `0.0.0.0` 的服務直接出現在主機上。
+
+## 🎮 GPU
+
+| 主機 | 指令 | 容器內可用 |
+|---|---|---|
+| Linux + NVIDIA | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build` | CUDA（PyTorch、TensorFlow、nvidia-smi） |
+| Mac / 無 GPU | `docker compose up -d --build` | CPU |
+
+Linux 容器無法使用 Apple GPU（Metal）。
+
+## 🧰 映像內附的 CLI
+
+`rg`、`fd`、`fzf`（Ctrl-R 模糊搜尋歷史）、`z 專案名`（zsh-z，跳常用目錄）、`bat`、`btop`、`ncdu`（找大檔）、
+`jq`/`yq`、`tmux`、`mosh`、`uv`、`rsync`。
 
 ## 📁 Project Structure
 
@@ -159,6 +239,10 @@ SSH 登入為**僅金鑰**（不開密碼、不開 root）：你在 `config/auth
 ├── Dockerfile              # Container definition
 ├── docker-compose.yml      # Service configuration (base, no GPU)
 ├── docker-compose.gpu.yml  # GPU override (NVIDIA Linux hosts only)
+├── docker-compose.hostnet.yml    # Host network override（Linux 主機）
+├── tools/
+│   ├── devfwd              # 本機執行：自動轉發容器內所有 LISTEN port
+│   └── migrate-to.sh       # 舊容器執行：家目錄、/persistent、/tmp 搬到新容器
 ├── config/
 │   ├── zsh/                # ZSH configuration
 │   ├── tmux/               # tmux configuration

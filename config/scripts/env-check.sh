@@ -191,21 +191,6 @@ rm -f "$temp_alias_check"
 
 echo -e "\n${BLUE}8. Network and System Tools${NC}"
 check_command "netstat" "" "Netstat"
-check_command "lftp" "" "LFTP"
-
-# Special handling for sponge to avoid timeout
-echo -n "Checking Sponge (moreutils)... "
-if command -v sponge >/dev/null 2>&1; then
-    # Quick test instead of --version which might hang
-    if echo "test" | sponge /tmp/sponge_test 2>/dev/null && [ -f /tmp/sponge_test ]; then
-        rm -f /tmp/sponge_test
-        echo -e "${GREEN}✓${NC} Sponge is working"
-    else
-        echo -e "${YELLOW}WARNING${NC}: Sponge found but not functioning properly"
-    fi
-else
-    echo -e "${RED}✗${NC} Not found"
-fi
 
 echo -e "\n${BLUE}9. Rust Environment${NC}"
 check_command "rustc" "rustc" "Rust Compiler"
