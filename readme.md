@@ -142,10 +142,17 @@ The configuration is stored in `~/.p10k.zsh`. You can:
 
 ## 🤖 AI Tooling & Persistence
 
-The image ships with **Codex CLI** and **Antigravity CLI (`agy`)**. **Claude Code** is
-installed natively into the SSH user's `~/.local/bin` on first start (persisted with the
-home directory, self-updating), together with the ECC plugin and the Anthropic skills
-marketplace — all registered at *runtime* so they live in the user's own `~/.claude`.
+`claude`、`codex`、`agy` are **not part of the image**. Install the official native builds
+yourself; they go into `~/.local/bin`, persist with the home directory, and self-update:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash                    # Claude Code
+npm install -g --prefix ~/.local @openai/codex                    # Codex CLI
+curl -fsSL https://antigravity.google/cli/install.sh | bash       # Antigravity (agy)
+```
+
+Claude plugins and skills are installed by `agent-charter/install.sh` from its manifests,
+not by this image.
 
 State survives container rebuilds/recreates through **one** host directory bind-mounted at
 `/persistent` (host path `$DEVBOX_ROOT/persist`, or `PERSIST_HOME_DIR` in `.env` to override).
