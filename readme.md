@@ -2,6 +2,19 @@
 
 A clean Python development container with ZSH, Powerlevel10k, and essential development tools.
 
+> [!CAUTION]
+> **一次性提醒（tidc30 換新版 container 前必讀，搬完後可刪掉這段）**
+>
+> - 新版 compose 會把整個家目錄和 `/tmp` 掛到主機上。舊 container 的家目錄（對話紀錄、
+>   affstack 資料庫 `~/personal/data`）**只存在 container 裡，沒有掛到主機**。
+> - **不要**在舊資料夾 `/home/tsung/dev-container` 直接 `git pull` 後跑
+>   `docker compose up --build`：`OWNER_NAME` 沒改，container 名稱相同，compose 會砍掉舊
+>   container 用新版重建，裡面的資料會一起消失。
+> - 安全做法：
+>   1. 在**另一個資料夾** clone 新版，`.env` 設**不同的** `OWNER_NAME` 和 `SSH_PORT`，起新 container。
+>   2. 在舊 container 跑 `tools/migrate-to.sh` 把資料搬過去（先 dry-run，再 `--go`）。
+>   3. 在新 container 確認對話、資料庫都正常後，才停掉或刪除舊 container。
+
 ## ✨ Features
 
 - **Python 3.11** with uv package manager
