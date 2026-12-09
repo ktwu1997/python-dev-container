@@ -35,7 +35,9 @@ services:
       - "${SSH_PORT:-2222}:22"  # SSH port mapping from .env (all interfaces)
       # mosh 連線用的 UDP 埠範圍（mosh 預設 60000-61000，這裡開一小段供並行 session）。
       # 有了這段，mosh 才能在 SSH 起手後切換到 UDP 連線；連 dev_container 時不必手動指定 --port。
-      - "60000-60010:60000-60010/udp"
+      # 同一台主機跑第二個容器時，在 .env 改 MOSH_PORTS（例如 61000-61010），
+      # 連線改用 `mosh --port=61000:61010 ...`（主機與容器埠相同，mosh-server 回報的埠才連得到）。
+      - "${MOSH_PORTS:-60000-60010}:${MOSH_PORTS:-60000-60010}/udp"
       # 開發服務的 port 不在這裡逐一 publish：Docker 每個 publish port 都會多一個
       # docker-proxy 程序，大範圍映射很耗資源，而且只綁 127.0.0.1 的服務照樣連不到。
       # 改用 tools/devfwd 經 SSH 自動轉發容器內所有 LISTEN port（見 readme）。
