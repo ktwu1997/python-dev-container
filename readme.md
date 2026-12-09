@@ -244,9 +244,13 @@ tools/devfwd devbox
 | 主機 | 指令 | 容器內可用 |
 |---|---|---|
 | Linux + NVIDIA | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build` | CUDA（PyTorch、TensorFlow、nvidia-smi） |
+| tidc（NVIDIA + HDD） | `.env` 設 `COMPOSE_FILE` 與 `HDD_DIR` 後 `docker compose up -d --build` | CUDA，另有 HDD 掛在 `/hdd` |
 | Mac / 無 GPU | `docker compose up -d --build` | CPU |
 
 Linux 容器無法使用 Apple GPU（Metal）。
+
+tidc 版本的 `.env` 設定見 `.env.example` 的「tidc 主機」段。`/hdd` 放資料集、模型權重、備份等大檔；
+DB 與 venv 留在 `/workspace`（SSD），HDD 隨機讀寫太慢。
 
 ## 🧰 映像內附的 CLI
 
@@ -260,6 +264,7 @@ Linux 容器無法使用 Apple GPU（Metal）。
 ├── docker-compose.yml      # Service configuration (base, no GPU)
 ├── docker-compose.gpu.yml  # GPU override (NVIDIA Linux hosts only)
 ├── docker-compose.hostnet.yml    # Host network override（Linux 主機）
+├── docker-compose.tidc.yml # tidc 主機：疊在 GPU 上，多掛 HDD 到 /hdd
 ├── tools/
 │   ├── devfwd              # 本機執行：自動轉發容器內所有 LISTEN port
 │   └── migrate-to.sh       # 舊容器執行：家目錄、/persistent、/tmp 搬到新容器

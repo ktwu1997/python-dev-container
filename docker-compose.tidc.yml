@@ -1,0 +1,21 @@
+# tidc 主機 override —— 疊在 GPU 版本之上，多掛一顆 HDD 給容器放資料。
+#
+# 用法（tidc 主機）：
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml -f docker-compose.tidc.yml up -d --build
+# 或在 .env 設一次，之後直接 `docker compose up -d --build`：
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.tidc.yml
+#
+# .env 必填：
+#   HDD_DIR=/mnt/local_storage/users_folder/<帳號>   # 主機上的 HDD 目錄，掛到容器 /hdd
+#
+# HDD 適合放大檔與冷資料（資料集、模型權重、備份、匯出檔）。
+# 不適合放 DB 與 venv：隨機讀寫慢。它們留在 /workspace（SSD）。
+# 主機目錄不存在時直接報錯，不會自動在系統碟建一個空目錄（避免資料寫錯碟）。
+services:
+  python-dev:
+    volumes:
+      - type: bind
+        source: ${HDD_DIR:?請在 .env 設定 HDD_DIR（tidc 主機的 HDD 目錄，例如 /mnt/local_storage/users_folder/<帳號>）}
+        target: /hdd
+        bind:
+          create_host_path: false
