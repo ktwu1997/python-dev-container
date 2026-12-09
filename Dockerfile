@@ -21,7 +21,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     libssl-dev \
     ca-certificates \
     gnupg \
-    lsb-release \
     wget \
     unzip \
     xz-utils \
@@ -44,14 +43,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     jq \
     btop \
     ncdu \
-    lftp \
-    moreutils \
     tmux \
     mosh \
-    # 好用的 CLI：模糊搜尋、快速 find、智慧 cd
+    # 好用的 CLI：模糊搜尋（Ctrl-R）、快速 find（跳目錄用既有的 zsh-z 外掛 `z`）
     fzf \
     fd-find \
-    zoxide \
     # SSH server and sudo
     openssh-server \
     sudo \
@@ -110,13 +106,11 @@ RUN chmod +x /tmp/verify-tools.sh && \
 # Copy essential utility scripts
 COPY config/scripts/env-check.sh /usr/local/bin/env-check
 COPY config/scripts/fallback-shell.sh /usr/local/bin/fallback-shell
-COPY config/scripts/docker-zsh-setup.sh /usr/local/bin/docker-zsh-setup
-COPY config/scripts/test-terminal-output.sh /usr/local/bin/test-terminal
 COPY config/scripts/ssh-setup.sh /usr/local/bin/ssh-setup
 COPY config/scripts/test-ssh.sh /usr/local/bin/test-ssh
 COPY config/scripts/test-python-env.sh /usr/local/bin/test-python-env
 COPY config/scripts/safe-zsh-init.sh /usr/local/bin/safe-zsh-init
-RUN chmod +x /usr/local/bin/env-check /usr/local/bin/fallback-shell /usr/local/bin/docker-zsh-setup /usr/local/bin/test-terminal /usr/local/bin/ssh-setup /usr/local/bin/test-ssh /usr/local/bin/test-python-env /usr/local/bin/safe-zsh-init
+RUN chmod +x /usr/local/bin/env-check /usr/local/bin/fallback-shell /usr/local/bin/ssh-setup /usr/local/bin/test-ssh /usr/local/bin/test-python-env /usr/local/bin/safe-zsh-init
 
 # Set ZSH as default shell
 RUN chsh -s $(which zsh)
@@ -157,12 +151,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y --no-install-recommends nodejs
 
-# Install OpenAI Codex CLI + Claude Code globally (npm -g 落在 /usr/bin，所有使用者可用)。
-# 原本另外用原生安裝器裝一份到 /root/.local/bin，SSH 使用者讀不到，已移除；
-# SSH 使用者自己的原生 claude 在持久化家目錄的 ~/.local/bin。
+# Install OpenAI Codex CLI globally (npm -g 落在 /usr/bin，所有使用者可用)。
+# Claude Code 不裝進映像：SSH 使用者用的是 ssh-setup 首次安裝到 ~/.local/bin 的原生版
+# （隨家目錄持久化、會自動更新），映像內的 npm 版只會被它遮蔽。
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g @openai/codex @anthropic-ai/claude-code
-ENV PATH="/root/.local/bin:$PATH"
+    npm install -g @openai/codex
 
 # Install Antigravity CLI (agy) — Gemini CLI 的接班人
 # gemini-cli 個人版 2026-06-18 停用，npm 套件 @google/gemini-cli 已改為官方安裝腳本
@@ -177,21 +170,6 @@ RUN curl -fsSL https://antigravity.google/cli/install.sh | bash && \
 RUN mkdir -p /root/.ssh && \
     ssh-keyscan github.com >> /root/.ssh/known_hosts 2>/dev/null && \
     git config --global credential.helper store
-
-# Install Anthropic skills marketplace
-RUN mkdir -p /root/.claude && \
-    claude plugins marketplace add https://github.com/anthropics/skills.git
-
-# Enable marketplace auto-update + Gemini config
-RUN python3 -c "\
-import json, pathlib; \
-p = pathlib.Path('/root/.claude/settings.json'); \
-s = json.loads(p.read_text()) if p.exists() else {}; \
-s.setdefault('extraKnownMarketplaces', {}); \
-[s['extraKnownMarketplaces'].setdefault(k, {}).update({'autoUpdate': True}) for k in s['extraKnownMarketplaces']]; \
-s['autoUpdaterStatus'] = 'enabled'; \
-p.write_text(json.dumps(s, indent=2))" && \
-    mkdir -p /root/.gemini && echo '{}' > /root/.gemini/projects.json
 
 # Create SSH directory and configure sudo
 RUN mkdir -p /var/run/sshd && \

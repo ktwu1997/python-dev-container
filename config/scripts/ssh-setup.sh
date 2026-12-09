@@ -96,14 +96,10 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
         # Create .local/bin directory and ensure proper PATH setup
         sudo -u "$SSH_USER" mkdir -p "/home/$SSH_USER/.local/bin"
 
-        # Install UV for the SSH user (ensure it's in user space)
-        sudo -u "$SSH_USER" curl -LsSf https://astral.sh/uv/install.sh | sudo -u "$SSH_USER" sh
+        # uv 已在映像的 /usr/local/bin（全系統可用），不再另裝一份到使用者家目錄。
 
         # Install Claude Code for the SSH user — its own copy under ~/.local/bin.
-        # The Dockerfile only installs claude for root (/root/.local/bin), which
-        # the SSH user can't reach; and ~/.local isn't on a persisted volume, so
-        # without this it only appears after the user first runs `claude` (which
-        # self-bootstraps). Same pattern as the uv install above.
+        # 映像不含 Claude Code；這份原生版在 ~/.local/bin，隨家目錄持久化並自動更新。
         sudo -u "$SSH_USER" curl -fsSL https://claude.ai/install.sh | sudo -u "$SSH_USER" bash
 
         # Rust toolchain for the SSH user（映像不再替 root 裝一份 rustup；
@@ -119,14 +115,6 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
             ln -sfn /workspace "/home/$SSH_USER/workspace"
         fi
 
-        # Copy Claude Code config to SSH user (plugins, settings, etc.)
-        if [ -d /root/.claude ]; then
-            cp -r /root/.claude "/home/$SSH_USER/.claude"
-            # Fix any hardcoded /root/ paths in Claude config files
-            find "/home/$SSH_USER/.claude" -type f \( -name "*.json" -o -name "*.yaml" -o -name "*.yml" \) \
-                -exec sed -i "s|/root|/home/$SSH_USER|g" {} + 2>/dev/null || true
-        fi
-
         # Register the ECC marketplace and install the plugin at RUNTIME (after
         # the bind-mount): the Dockerfile's build-time `claude plugin install`
         # lands in /root/.claude, which the SSH user's bind-mounted ~/.claude
@@ -139,6 +127,19 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
             sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin uninstall everything-claude-code@everything-claude-code >/dev/null 2>&1 || true
             sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin marketplace add https://github.com/affaan-m/everything-claude-code.git >/dev/null 2>&1 || true
             sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin install ecc@ecc >/dev/null 2>&1 || true
+            # Anthropic skills marketplace（原本在 build 時裝進 /root/.claude 再複製過來）
+            sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin marketplace add https://github.com/anthropics/skills.git >/dev/null 2>&1 || true
+            # 所有 marketplace 開自動更新
+            sudo -u "$SSH_USER" python3 - "/home/$SSH_USER/.claude/settings.json" <<'PY' || true
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = json.loads(p.read_text()) if p.exists() else {}
+for v in s.get('extraKnownMarketplaces', {}).values():
+    v['autoUpdate'] = True
+s['autoUpdaterStatus'] = 'enabled'
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(json.dumps(s, indent=2))
+PY
         fi
 
         # Codex config dir (auth.json, config.toml, AGENTS.md) — persisted via
@@ -147,16 +148,6 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
         # empty dir just means `codex login` has not run yet. The chown below
         # fixes ownership when Docker creates the host dir as root.
         mkdir -p "/home/$SSH_USER/.codex"
-
-        # Copy Gemini config to SSH user
-        if [ -d /root/.gemini ]; then
-            cp -r /root/.gemini "/home/$SSH_USER/.gemini"
-        fi
-
-        # Copy Node.js global config if exists
-        if [ -d /root/.npm ]; then
-            cp -r /root/.npm "/home/$SSH_USER/.npm"
-        fi
 
         # Set proper ownership (-h: don't follow symlinks)
         chown -Rh "$SSH_USER:$SSH_USER" "/home/$SSH_USER"

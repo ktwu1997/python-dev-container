@@ -129,10 +129,10 @@ The configuration is stored in `~/.p10k.zsh`. You can:
 
 ## 🤖 AI Tooling & Persistence
 
-The image ships with **Claude Code** (+ the ECC plugin and Anthropic skills marketplace)
-and **Gemini CLI**. These are installed at *build time* as Claude Code **plugins** —
-nothing is copied into `~/.claude` by hand, so they update via `claude plugin update`
-and don't get duplicated on rebuilds.
+The image ships with **Codex CLI** and **Antigravity CLI (`agy`)**. **Claude Code** is
+installed natively into the SSH user's `~/.local/bin` on first start (persisted with the
+home directory, self-updating), together with the ECC plugin and the Anthropic skills
+marketplace — all registered at *runtime* so they live in the user's own `~/.claude`.
 
 State survives container rebuilds/recreates through **one** host directory bind-mounted at
 `/persistent` (host path `$DEVBOX_ROOT/persist`, or `PERSIST_HOME_DIR` in `.env` to override).
@@ -230,7 +230,7 @@ Linux 容器無法使用 Apple GPU（Metal）。
 
 ## 🧰 映像內附的 CLI
 
-`rg`、`fd`、`fzf`（Ctrl-R 模糊搜尋歷史）、`zoxide`（`z 專案名` 跳目錄）、`bat`、`btop`、`ncdu`（找大檔）、
+`rg`、`fd`、`fzf`（Ctrl-R 模糊搜尋歷史）、`z 專案名`（zsh-z，跳常用目錄）、`bat`、`btop`、`ncdu`（找大檔）、
 `jq`/`yq`、`tmux`、`mosh`、`uv`、`rsync`。
 
 ## 📁 Project Structure
