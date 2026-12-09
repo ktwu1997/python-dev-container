@@ -4,7 +4,8 @@ name: ${OWNER_NAME:-default}-python-dev-container
 # 組合方式（base 不含 GPU；依主機疊加一個 override 檔）：
 #   無 GPU / 一般 Mac：         docker compose up -d --build
 #   NVIDIA GPU（Linux）：       docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
-#   Apple GPU（Mac + Podman）：  docker compose -f docker-compose.yml -f docker-compose.apple-gpu.yml up -d --build
+# 主機路徑：.env 只要設 DEVBOX_ROOT，底下固定分 workspace/ home/ tmp/ persist/ obsidian/；
+#   本機與 server 只差這一行，容器內路徑完全相同。個別 HOST_* 變數仍可覆蓋。
 #   Linux 主機想讓容器 port 直接出現在主機上（host network）：
 #                               再疊 -f docker-compose.hostnet.yml
 # 從本機連到容器內「任何」服務（含只綁 127.0.0.1 的）：本機跑 tools/devfwd，見 readme。
@@ -14,9 +15,6 @@ services:
   python-dev:
     build:
       context: .
-      args:
-        # 1 = 安裝 Mesa Vulkan 驅動（Apple GPU / Podman libkrun 路線才需要）
-        INSTALL_VULKAN: ${INSTALL_VULKAN:-0}
     image: ${OWNER_NAME:-default}-python-dev:latest
     container_name: ${OWNER_NAME:-default}-python-dev-container
     # PID 1 用 docker-init（tini）：負責回收孤兒程序。
@@ -42,26 +40,28 @@ services:
       # docker-proxy 程序，大範圍映射很耗資源，而且只綁 127.0.0.1 的服務照樣連不到。
       # 改用 tools/devfwd 經 SSH 自動轉發容器內所有 LISTEN port（見 readme）。
     volumes:
-      - ${HOST_WORK_DIR}:/workspace
+      - ${HOST_WORK_DIR:-${DEVBOX_ROOT:?請在 .env 設定 DEVBOX_ROOT（或分別設定各 HOST_* 路徑）}/workspace}:/workspace
       # 授權登入的公鑰清單（自維護，與跑在哪台主機無關）。
       # 內容為一行一把用戶端公鑰；本機 / VPS 部署都用這同一份。
       - ./config/authorized_keys:/tmp/authorized_keys:ro
       # 持久家目錄資料（SSH 私鑰…），由 ssh-setup.sh 於啟動時還原到家目錄
-      - ${PERSIST_HOME_DIR}:/persistent
+      - ${PERSIST_HOME_DIR:-${DEVBOX_ROOT:?請在 .env 設定 DEVBOX_ROOT（或分別設定各 HOST_* 路徑）}/persist}:/persistent
       # 整個家目錄持久化：專案、~/.claude（plugins/skills/settings/shell-snapshots）、
       # ~/.local（claude/hc/uv 等工具）、~/.cargo、~/.rustup、cache 全部在主機上，
       # 容器重建或換新容器後體驗完全一樣。ssh-setup.sh 偵測到既有家目錄時只建帳號、
       # 不覆寫任何檔案。
-      - ${HOST_HOME_DIR:?請在 .env 設定 HOST_HOME_DIR（整個家目錄的主機路徑）}:/home/${SSH_USER}
+      - ${HOST_HOME_DIR:-${DEVBOX_ROOT:?請在 .env 設定 DEVBOX_ROOT（或分別設定各 HOST_* 路徑）}/home}:/home/${SSH_USER}
       # /tmp 持久化：Claude Code 的 session scratchpad 與 tool 輸出在 /tmp/claude-<uid>，
       # codex 執行紀錄在 /tmp/cx-runs 等，對話 transcript 會引用這些路徑。
       # 注意：/tmp 從此不會因重建而清空，需定期清理（見 readme「/tmp 清理」）。
-      - ${HOST_TMP_DIR:?請在 .env 設定 HOST_TMP_DIR（/tmp 的主機路徑）}:/tmp
+      - ${HOST_TMP_DIR:-${DEVBOX_ROOT:?請在 .env 設定 DEVBOX_ROOT（或分別設定各 HOST_* 路徑）}/tmp}:/tmp
       # Obsidian vault（iCloud）掛載到 /workspace/obsidian，可讀可寫。
       # 用 long syntax 因為 iCloud 路徑含空白與特殊字元，較不易被解析錯。
       - type: bind
-        source: ${OBSIDIAN_VAULT_DIR}
+        source: ${OBSIDIAN_VAULT_DIR:-${DEVBOX_ROOT:?請在 .env 設定 DEVBOX_ROOT（或分別設定各 HOST_* 路徑）}/obsidian}
         target: /workspace/obsidian
+        bind:
+          create_host_path: true
     environment:
       - PYTHONDONTWRITEBYTECODE=1
       - PYTHONUNBUFFERED=1
@@ -71,7 +71,7 @@ services:
       # host network 模式由 docker-compose.hostnet.yml 改成 ${SSH_PORT}，避免和主機 sshd 搶 22。
       - SSHD_PORT=22
       # GPU：base 不含任何 GPU 設定，Mac/OrbStack 直接 `docker compose up` 即可。
-      # NVIDIA（Linux）：疊 docker-compose.gpu.yml；Apple GPU（Mac + Podman）：疊 docker-compose.apple-gpu.yml。
+      # NVIDIA（Linux）：疊 docker-compose.gpu.yml。
       # Timezone for shell + p10k time segment (override in .env if needed)
       - TZ=${TZ:-Asia/Taipei}
     # ------------------------------------------------------------------
@@ -101,7 +101,7 @@ services:
         reservations:
           cpus: "${CPU_RESERVE:-1.0}"
           memory: ${MEM_RESERVE:-1G}
-          # GPU 預留在 docker-compose.gpu.yml（NVIDIA）/ docker-compose.apple-gpu.yml（Apple）。
+          # GPU 預留在 docker-compose.gpu.yml（NVIDIA）。
     # 容器 log 輪替上限（避免 log 無限增長把 68GB 可用磁碟塞爆）。
     # 單檔最大 10MB、最多保留 3 個，單一容器 log 上限約 30MB。
     logging:

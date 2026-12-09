@@ -1,5 +1,5 @@
 # GPU override（NVIDIA）—— 疊加在 base docker-compose.yml 之上，只在有 NVIDIA GPU 的
-# Linux 主機使用。Mac 請改用 docker-compose.apple-gpu.yml（Apple GPU）或不疊任何 GPU 檔。
+# Linux 主機使用。Mac 不疊任何 GPU 檔（Linux 容器無法使用 Apple GPU）。
 #
 # 用法（有 NVIDIA GPU 的 Linux 主機）：
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build

@@ -9,8 +9,6 @@
 FROM python:3.11-slim-bookworm
 
 ARG DEBIAN_FRONTEND=noninteractive
-# 1 = 安裝 Mesa Vulkan（Apple GPU / Podman libkrun 路線，見 docker-compose.apple-gpu.yml）
-ARG INSTALL_VULKAN=0
 
 RUN rm -f /etc/apt/apt.conf.d/docker-clean
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -61,10 +59,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     tzdata \
     # Locale data（mosh-server 需要可用的 UTF-8 native locale，如 en_US.UTF-8）
     locales \
-    && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
-    && if [ "$INSTALL_VULKAN" = "1" ]; then \
-         apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-tools; \
-       fi
+    && ln -sf /usr/bin/fdfind /usr/local/bin/fd
 
 # 產生 en_US.UTF-8 語系。
 # mosh-server 需要一個「可用的」UTF-8 native locale 才會啟動；
