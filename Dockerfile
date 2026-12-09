@@ -145,26 +145,14 @@ ENV POWERLEVEL9K_DISABLE_GITSTATUS=false
 # terminal must use a Nerd Font like MesloLGS NF for glyphs to render)
 ENV POWERLEVEL9K_MODE=nerdfont-complete
 
-# Install Node.js 22 (required for Claude Code / npm-based tooling)
+# Install Node.js 22（codex 以 npm 安裝、MCP server 常用 npx）
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y --no-install-recommends nodejs
 
-# Install OpenAI Codex CLI globally (npm -g 落在 /usr/bin，所有使用者可用)。
-# Claude Code 不裝進映像：SSH 使用者用的是 ssh-setup 首次安裝到 ~/.local/bin 的原生版
-# （隨家目錄持久化、會自動更新），映像內的 npm 版只會被它遮蔽。
-RUN --mount=type=cache,target=/root/.npm \
-    npm install -g @openai/codex
-
-# Install Antigravity CLI (agy) — Gemini CLI 的接班人
-# gemini-cli 個人版 2026-06-18 停用，npm 套件 @google/gemini-cli 已改為官方安裝腳本
-# 安裝原生 Go binary（預設落在 ~/.local/bin/agy），這裡搬到 /usr/local/bin 讓 root 與
-# SSH user 都能在 PATH 取得，對齊原本 npm -g 的全域行為。
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash && \
-    if [ -f /root/.local/bin/agy ]; then mv /root/.local/bin/agy /usr/local/bin/agy; fi && \
-    chmod +x /usr/local/bin/agy && \
-    agy --version || true
+# AI CLI（claude / codex / agy）不裝進映像：需要的人自行安裝官方原生版到 ~/.local/bin，
+# 隨家目錄持久化、自行更新。
 
 # Setup GitHub SSH host key & fix git credential helper for HTTPS
 RUN mkdir -p /root/.ssh && \

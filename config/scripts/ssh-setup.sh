@@ -98,9 +98,8 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
 
         # uv 已在映像的 /usr/local/bin（全系統可用），不再另裝一份到使用者家目錄。
 
-        # Install Claude Code for the SSH user — its own copy under ~/.local/bin.
-        # 映像不含 Claude Code；這份原生版在 ~/.local/bin，隨家目錄持久化並自動更新。
-        sudo -u "$SSH_USER" curl -fsSL https://claude.ai/install.sh | sudo -u "$SSH_USER" bash
+        # claude / codex / agy 不在這裡安裝：需要的人自行安裝官方原生版到 ~/.local/bin。
+        # Claude plugin / skill 由 agent-charter 的 install.sh 依 manifest 安裝，這裡不處理。
 
         # Rust toolchain for the SSH user（映像不再替 root 裝一份 rustup；
         # 裝在使用者家目錄，隨家目錄持久化，之後重建不必重裝）
@@ -115,36 +114,9 @@ if [ -n "$SSH_USER" ] && [ -n "$SSH_PASSWORD" ]; then
             ln -sfn /workspace "/home/$SSH_USER/workspace"
         fi
 
-        # Register the ECC marketplace and install the plugin at RUNTIME (after
-        # the bind-mount): the Dockerfile's build-time `claude plugin install`
-        # lands in /root/.claude, which the SSH user's bind-mounted ~/.claude
-        # shadows, so the build-time install never reaches this user. All
-        # idempotent; failures are non-fatal.
-        CLAUDE_BIN="/home/$SSH_USER/.local/bin/claude"
-        if [ -x "$CLAUDE_BIN" ]; then
-            # Drop a stale plugin id a migrated ~/.claude may carry (ECC's plugin
-            # was renamed everything-claude-code -> ecc upstream).
-            sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin uninstall everything-claude-code@everything-claude-code >/dev/null 2>&1 || true
-            sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin marketplace add https://github.com/affaan-m/everything-claude-code.git >/dev/null 2>&1 || true
-            sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin install ecc@ecc >/dev/null 2>&1 || true
-            # Anthropic skills marketplace（原本在 build 時裝進 /root/.claude 再複製過來）
-            sudo -u "$SSH_USER" "$CLAUDE_BIN" plugin marketplace add https://github.com/anthropics/skills.git >/dev/null 2>&1 || true
-            # 所有 marketplace 開自動更新
-            sudo -u "$SSH_USER" python3 - "/home/$SSH_USER/.claude/settings.json" <<'PY' || true
-import json, pathlib, sys
-p = pathlib.Path(sys.argv[1])
-s = json.loads(p.read_text()) if p.exists() else {}
-for v in s.get('extraKnownMarketplaces', {}).values():
-    v['autoUpdate'] = True
-s['autoUpdaterStatus'] = 'enabled'
-p.parent.mkdir(parents=True, exist_ok=True)
-p.write_text(json.dumps(s, indent=2))
-PY
-        fi
 
-        # Codex config dir (auth.json, config.toml, AGENTS.md) — persisted via
-        # host volume. The CLI itself is installed system-wide in the Dockerfile;
-        # only the config/auth needs to survive a recreate. Nothing to seed: an
+        # Codex config dir (auth.json, config.toml, AGENTS.md) — persisted with the
+        # home directory. The CLI itself is not part of the image. Nothing to seed: an
         # empty dir just means `codex login` has not run yet. The chown below
         # fixes ownership when Docker creates the host dir as root.
         mkdir -p "/home/$SSH_USER/.codex"
