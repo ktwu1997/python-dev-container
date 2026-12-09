@@ -15,6 +15,7 @@
 services:
   python-dev:
     network_mode: host
+    hostname: !reset null   # host network 用主機的 hostname
     ports: !reset []
     networks: !reset {}
     environment:
