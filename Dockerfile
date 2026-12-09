@@ -172,7 +172,7 @@ WORKDIR /workspace
 RUN chmod 755 /workspace
 
 # Create startup script that switches to non-root user after init
-RUN cat > /usr/local/bin/docker-entrypoint.sh << 'SCRIPT'
+RUN cat > /usr/local/bin/docker-entrypoint.sh <<'SCRIPT'
 #!/bin/bash
 # Run SSH setup as root (creates user, starts sshd)
 ssh-setup
