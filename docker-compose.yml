@@ -17,6 +17,9 @@ services:
       context: .
     image: ${OWNER_NAME:-default}-python-dev:latest
     container_name: ${OWNER_NAME:-default}-python-dev-container
+    # 容器內主機名稱（prompt 的 user@host）。預設用 OWNER_NAME，一看就知道是誰的容器；
+    # 沒設時 Docker 會給一串隨機 ID。
+    hostname: ${CONTAINER_HOSTNAME:-${OWNER_NAME:-default}}
     # PID 1 用 docker-init（tini）：負責回收孤兒程序。
     # 沒有它時 PID 1 是 `su`，不會 reap，headless Chrome / git 子程序留下的 zombie
     # 會一路累積到 pids.max（2026-12-08 實際發生過 2 萬多個 zombie）。
