@@ -10,6 +10,7 @@
 #     --with-workspace   一併搬 /workspace（新容器在「另一台主機」時才需要；
 #                        同主機共用同一個 HOST_WORK_DIR 就不必）
 #     --skip-caches      不搬可重建的快取（~/.cache、~/.npm/_cacache、~/.cargo/registry 等）
+#     --no-tmp           不搬 /tmp（舊 /tmp 很大、多是可丟的暫存時，改為逐項手動搬）
 #     --go               真的開始搬。沒有 --go 時只做 dry-run，列出會搬多少東西。
 #
 # 建議流程（資料一致性）：
@@ -26,15 +27,16 @@
 
 set -euo pipefail
 
-PORT=22; IDENTITY=""; WITH_WS=0; SKIP_CACHES=0; GO=0; TARGET=""
+PORT=22; IDENTITY=""; WITH_WS=0; SKIP_CACHES=0; NO_TMP=0; GO=0; TARGET=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -p) PORT="$2"; shift 2 ;;
     -i) IDENTITY="$2"; shift 2 ;;
     --with-workspace) WITH_WS=1; shift ;;
     --skip-caches) SKIP_CACHES=1; shift ;;
+    --no-tmp) NO_TMP=1; shift ;;
     --go) GO=1; shift ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) TARGET="$1"; shift ;;
   esac
@@ -96,7 +98,7 @@ run_seg "家目錄" "$MY_HOME/" "$MY_HOME/" "${HOME_EXCLUDES[@]}"
 if [ -d /persistent ]; then
   run_seg "/persistent" "/persistent/" "/persistent/" --exclude=/ssh_host_keys/
 fi
-run_seg "/tmp" "/tmp/" "/tmp/" \
+[ "$NO_TMP" = 1 ] || run_seg "/tmp" "/tmp/" "/tmp/" \
         --exclude=/authorized_keys --exclude=/host_ssh_key.pub --exclude=/.X11-unix/ --exclude=/cc-socks/
 if [ "$WITH_WS" = 1 ]; then
   run_seg "/workspace" "/workspace/" "/workspace/" --exclude=/obsidian/
