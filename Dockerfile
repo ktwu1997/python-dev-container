@@ -183,6 +183,16 @@ RUN chmod 755 /workspace
 # Create startup script that switches to non-root user after init
 RUN cat > /usr/local/bin/docker-entrypoint.sh <<'SCRIPT'
 #!/bin/bash
+# 固定 machine-id：容器每次重建都會換新的 /etc/machine-id，herdr 等工具會把它當成
+# 另一台機器。第一次啟動時存到 /persistent，之後每次啟動還原同一個值。
+if [ -d /persistent ]; then
+    if [ -s /persistent/machine-id ]; then
+        cp /persistent/machine-id /etc/machine-id
+    elif [ -s /etc/machine-id ]; then
+        cp /etc/machine-id /persistent/machine-id
+    fi
+fi
+
 # Run SSH setup as root (creates user, starts sshd)
 ssh-setup
 
