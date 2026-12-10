@@ -196,6 +196,12 @@ fi
 # Run SSH setup as root (creates user, starts sshd)
 ssh-setup
 
+# /persistent 的頂層目錄由主機帳號建立，容器使用者無權在裡面建暫存檔，
+# Claude 寫 ~/.claude.json（指向 /persistent）會失敗。只改頂層，不遞迴。
+if [ -d /persistent ] && [ -n "$SSH_USER" ] && id "$SSH_USER" &>/dev/null; then
+    chown "$SSH_USER:$SSH_USER" /persistent
+fi
+
 # Switch to SSH_USER if set, so claude --dangerously-skip-permissions works
 if [ -n "$SSH_USER" ] && id "$SSH_USER" &>/dev/null; then
     exec su - "$SSH_USER" -c "exec safe-zsh-init $*"
