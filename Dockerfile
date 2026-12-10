@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1.7
 #
 # 映像瘦身重點（相對舊版 python:3.11 full）：
-#   - base 改 python:3.11-slim-bookworm，只補實際需要的編譯 header（-dev 套件）。
+#   - base 改 python:3.11-slim-trixie（Debian 13，與舊版 python:3.11 full 同一代），只補實際需要的編譯 header（-dev 套件）。
 #   - 移除 root 專用的 rustup（~1.3GB）與 root 專用的原生 Claude Code：SSH 使用者
 #     讀不到 /root，這兩份從來沒被用到；使用者的 rust / claude 在持久化家目錄裡。
 #   - uv 直接從官方 image 複製單一執行檔（全系統可用）。
 #   - apt / npm 用 BuildKit cache mount：重建時不重新下載，也不留在映像層裡。
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-trixie
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -150,6 +150,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y --no-install-recommends nodejs
+
+# 個人額外 apt 套件（預設不裝）：在 .env 設 EXTRA_APT_PACKAGES="postgresql-17 ..."，
+# 有用到才加，共用映像保持精簡；寫進映像後重建容器也不會消失。
+ARG EXTRA_APT_PACKAGES=""
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    if [ -n "$EXTRA_APT_PACKAGES" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends $EXTRA_APT_PACKAGES; \
+    fi
 
 # AI CLI（claude / codex / agy）不裝進映像：需要的人自行安裝官方原生版到 ~/.local/bin，
 # 隨家目錄持久化、自行更新。
