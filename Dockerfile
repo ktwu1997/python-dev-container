@@ -153,9 +153,18 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # 個人額外 apt 套件（預設不裝）：在 .env 設 EXTRA_APT_PACKAGES="postgresql-17 ..."，
 # 有用到才加，共用映像保持精簡；寫進映像後重建容器也不會消失。
+# 清單裡有 gh 時，改從 GitHub 官方 apt 來源安裝（Debian 收錄的版本落後很多）。
 ARG EXTRA_APT_PACKAGES=""
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    if printf ' %s ' $EXTRA_APT_PACKAGES | grep -q ' gh '; then \
+      mkdir -p -m 755 /etc/apt/keyrings && \
+      curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+      chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list; \
+    fi && \
     if [ -n "$EXTRA_APT_PACKAGES" ]; then \
       apt-get update && apt-get install -y --no-install-recommends $EXTRA_APT_PACKAGES; \
     fi
